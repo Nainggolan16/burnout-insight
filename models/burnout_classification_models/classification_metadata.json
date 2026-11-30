@@ -1,0 +1,51 @@
+{
+    "project": "Burnout Insight",
+    "target": "Profil Burnout Mahasiswa",
+    "n_training": 300,
+    "n_features": 28,
+    "feature_columns": [
+        "Semester",
+        "Jumlah_SKS",
+        "Status_Bekerja",
+        "Beban_Perkuliahan",
+        "Tekanan_Jumlah_Tugas",
+        "Tekanan_Deadline",
+        "Kesulitan_Memahami_Materi",
+        "Tekanan_Ujian",
+        "Kesulitan_Manajemen_Waktu",
+        "Durasi_Belajar_Mandiri",
+        "Persentase_Kehadiran",
+        "Kesulitan_Mengendalikan_Tekanan",
+        "Tingkat_Kekhawatiran",
+        "Pengendalian_Emosi",
+        "Dukungan_Sosial",
+        "Dukungan_Keluarga",
+        "Keseimbangan_Psikologis",
+        "Durasi_Tidur",
+        "Kualitas_Tidur",
+        "Keteraturan_Jadwal_Tidur",
+        "Keteraturan_Pola_Makan",
+        "Frekuensi_Aktivitas_Fisik",
+        "Durasi_Penggunaan_Gadget",
+        "Frekuensi_Konsumsi_Kafein",
+        "Kondisi_Finansial",
+        "Status_Merokok",
+        "Konsumsi_Alkohol",
+        "Status_Hubungan_Romantis"
+    ],
+    "class_labels": {
+        "0": "Low-Strain / Adaptive Profile",
+        "1": "Moderate-Elevated Balanced Strain Profile",
+        "2": "Severe Exhaustion-Dominant Profile"
+    },
+    "models": {
+        "Random Forest": {
+            "file": "random_forest_burnout.joblib",
+            "cv_f1_macro": 0.6730450331673302
+        },
+        "Logistic Regression": {
+            "file": "logistic_regression_burnout.joblib",
+            "cv_f1_macro": 0.6560153387512844
+        }
+    }
+}
