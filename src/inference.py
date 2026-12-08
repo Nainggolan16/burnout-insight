@@ -19,16 +19,11 @@ MODEL_FILES = {
 
 
 def _configure_tabpfn_token():
-    """Load TABPFN_TOKEN from Streamlit Secrets into os.environ when available."""
-    secret_not_found = getattr(
-        getattr(st, "errors", None), "StreamlitSecretNotFoundError", FileNotFoundError
-    )
-    try:
-        if "TABPFN_TOKEN" in st.secrets and str(st.secrets["TABPFN_TOKEN"]).strip():
-            os.environ["TABPFN_TOKEN"] = st.secrets["TABPFN_TOKEN"]
-    except (KeyError, FileNotFoundError, secret_not_found):
-        # Allow local runs using existing environment variable or cached TabPFN token.
-        pass
+    """Read TABPFN_TOKEN directly from Render/OS environment variables."""
+    os.environ.setdefault("TABPFN_NO_BROWSER", "1")
+    token = os.environ.get("TABPFN_TOKEN", "").strip()
+    if token:
+        os.environ["TABPFN_TOKEN"] = token
 
 
 @st.cache_resource(show_spinner=False)
@@ -67,8 +62,8 @@ def load_prediction_models():
             model = load_fitted_tabpfn_model(model_directory / filename, device="cpu")
         except TabPFNLicenseError as error:
             raise RuntimeError(
-                "Autentikasi TabPFN belum dikonfigurasi. Pastikan `TABPFN_TOKEN` "
-                "sudah ditambahkan pada Streamlit Secrets (atau environment variable) "
+                "Autentikasi TabPFN belum dikonfigurasi. Pastikan environment variable "
+                "`TABPFN_TOKEN` sudah ditambahkan pada pengaturan Environment di Render "
                 "dan lisensi TabPFN telah disetujui pada akun Prior Labs."
             ) from error
         model_columns = getattr(model, "feature_names_in_", None)
