@@ -1,5 +1,6 @@
 """CPU inference with the three fitted TabPFN regressors."""
 
+import gc
 import os
 from pathlib import Path
 
@@ -18,23 +19,55 @@ MODEL_FILES = {
 }
 
 
-def _configure_tabpfn_token():
-    """Read TABPFN_TOKEN directly from Render/OS environment variables."""
+def _read_streamlit_secret(key: str) -> str | None:
+    """Safely read a non-empty string secret from Streamlit Secrets."""
+    secret_not_found = getattr(
+        getattr(st, "errors", None), "StreamlitSecretNotFoundError", FileNotFoundError
+    )
+    try:
+        if key in st.secrets:
+            value = str(st.secrets[key]).strip()
+            if value:
+                return value
+    except (KeyError, FileNotFoundError, secret_not_found):
+        return None
+    return None
+
+
+def _configure_tabpfn_runtime():
+    """Configure TabPFN auth tokens and memory-efficient cache settings before loading."""
+    # Never trigger interactive browser/stdin auth on headless servers or Windows.
     os.environ.setdefault("TABPFN_NO_BROWSER", "1")
-    token = os.environ.get("TABPFN_TOKEN", "").strip()
-    if token:
-        os.environ["TABPFN_TOKEN"] = token
+    # Share one built frozen TabPFN v3.5 base network across all 3 regressors (~2.5 GB RAM saved).
+    os.environ.setdefault("TABPFN_MODEL_CACHE_SIZE", "1")
+
+    tabpfn_token = _read_streamlit_secret("TABPFN_TOKEN")
+    if tabpfn_token:
+        os.environ["TABPFN_TOKEN"] = tabpfn_token
+    else:
+        env_token = os.environ.get("TABPFN_TOKEN", "").strip()
+        if env_token:
+            os.environ["TABPFN_TOKEN"] = env_token
+
+    # Optional HF_TOKEN from Streamlit Secrets (helps avoid shared-IP rate limits if configured).
+    hf_token = _read_streamlit_secret("HF_TOKEN")
+    if hf_token and not os.environ.get("HF_TOKEN", "").strip():
+        os.environ["HF_TOKEN"] = hf_token
 
 
 @st.cache_resource(show_spinner=False)
 def load_prediction_models():
     """Load every fitted model once per Streamlit server process, on CPU."""
-    _configure_tabpfn_token()
+    _configure_tabpfn_runtime()
 
     try:
         import tabpfn
-        from tabpfn.errors import TabPFNLicenseError
-        from tabpfn.model_loading import load_fitted_tabpfn_model
+        from tabpfn.errors import TabPFNHuggingFaceGatedRepoError, TabPFNLicenseError
+        from tabpfn.model_loading import (
+            _load_checkpoint_cached,
+            clear_built_model_cache,
+            load_fitted_tabpfn_model,
+        )
     except ImportError as error:
         raise RuntimeError(
             "TabPFN belum terpasang. Pasang dependensi proyek dengan "
@@ -57,24 +90,36 @@ def load_prediction_models():
         raise FileNotFoundError("File model tidak ditemukan: " + ", ".join(missing_files))
 
     models = {}
-    for target, filename in MODEL_FILES.items():
-        try:
-            model = load_fitted_tabpfn_model(model_directory / filename, device="cpu")
-        except TabPFNLicenseError as error:
-            raise RuntimeError(
-                "Autentikasi TabPFN belum dikonfigurasi. Pastikan environment variable "
-                "`TABPFN_TOKEN` sudah ditambahkan pada pengaturan Environment di Render "
-                "dan lisensi TabPFN telah disetujui pada akun Prior Labs."
-            ) from error
-        model_columns = getattr(model, "feature_names_in_", None)
-        if model_columns is None:
-            raise RuntimeError(f"Metadata nama fitur model {target} tidak tersedia.")
-        model_columns = tuple(str(name) for name in model_columns)
-        if model_columns != FEATURE_COLUMNS:
-            raise RuntimeError(
-                f"Urutan fitur model {target} tidak cocok dengan FEATURE_COLUMNS."
-            )
-        models[target] = model
+    try:
+        for target, filename in MODEL_FILES.items():
+            try:
+                model = load_fitted_tabpfn_model(model_directory / filename, device="cpu")
+            except TabPFNLicenseError as error:
+                raise RuntimeError(
+                    "Autentikasi TabPFN belum dikonfigurasi. Pastikan `TABPFN_TOKEN` "
+                    "sudah ditambahkan pada Streamlit Community Cloud (Settings → Secrets) "
+                    "dan lisensi TabPFN telah disetujui pada akun Prior Labs."
+                ) from error
+            except TabPFNHuggingFaceGatedRepoError as error:
+                raise RuntimeError(
+                    "Gagal mengakses repositori bobot TabPFN di Hugging Face. "
+                    "Periksa koneksi atau tambahkan `HF_TOKEN` (read-only) pada Streamlit Secrets."
+                ) from error
+
+            model_columns = getattr(model, "feature_names_in_", None)
+            if model_columns is None:
+                raise RuntimeError(f"Metadata nama fitur model {target} tidak tersedia.")
+            model_columns = tuple(str(name) for name in model_columns)
+            if model_columns != FEATURE_COLUMNS:
+                raise RuntimeError(
+                    f"Urutan fitur model {target} tidak cocok dengan FEATURE_COLUMNS."
+                )
+            models[target] = model
+    finally:
+        # Release the duplicate ~835 MB raw checkpoint dict once all 3 models share the built weights.
+        _load_checkpoint_cached.cache_clear()
+        clear_built_model_cache()
+        gc.collect()
 
     return models
 
